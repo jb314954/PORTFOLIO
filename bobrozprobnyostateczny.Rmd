@@ -1,0 +1,516 @@
+---
+title: <span style = "color:#FFB300"> **Analiza Obrazów Boba Rossa** </span>
+author: "Julia Błeszyńska, Dominika Włodarz"
+date: "14.06.2025 r. (ostatnia aktualizacja)"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    toc_float:
+      collapsed: FALSE
+      smooth_scroll: TRUE
+      css: styles.css
+    code_folding: hide
+    theme: paper
+    highlight: monochrome
+---
+
+<style>
+body {
+background-color: #FDF2F8;
+color: #333333;
+}
+
+
+.tocify .tocify-item.active,
+.tocify .tocify-subheader.active {
+  background-color: #FDF2F8; /* pastelowy róż */
+  color: white;              /* kolor tekstu */
+  font-weight: bold;
+}
+
+
+/* Kolor tła nagłówka aktywnej zakładki */
+.nav-pills > li.active > a,
+.nav-pills > li.active > a:hover,
+.nav-pills > li.active > a:focus {
+  background-color: #FFBC33; 
+}
+
+/* Kolor tekstu aktywnej zakładki */
+.nav-pills > li.active > a {
+  color: #FFF0F5;
+}
+
+/* Kolor tekstu nieaktywnych zakładek */
+.nav-pills > li > a {
+  color: #C50770; 
+}
+
+/* Kolor tła po najechaniu na nieaktywną zakładkę */
+.nav-pills > li > a:hover {
+  background-color: #F8C1D4; /* Jasny róż */
+  color: #FDF2F8; 
+}
+
+</style>
+
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+library(fivethirtyeight)
+library(tidyverse)
+library(janitor)
+library(ggthemes)
+library(kableExtra)
+library(scales)
+library(patchwork)
+library(plotly)
+
+```
+
+<img src="https://cdn.listelist.com/wp-content/uploads/2019/02/490924372-750x960.jpg" width="200" alt="Bob Ross" style="float: right;"  />
+
+
+# <span style = "color:#880046"> **Wprowadzenie** </span>
+
+Celem projektu jest eksploracja danych dotyczących 403 odcinków programu **"The Joy of Painting"** prowadzonego przez Boba Rossa. Dane na ten temat zostały zebrane przez dziennikarzy portalu *FiveThirtyEight* i udostępnione w <a href="https://fivethirtyeight.com/features/a-statistical-analysis-of-the-work-of-bob-ross/" style="color:#E69F00">**tym artykule**</a>.
+
+
+
+## <span style = "color:#F183C3"> **Wstępna obróbka danych** </span>
+
+Dane wczytano z pakietu fivethirtyeight. Dodano kolumny z sumą wszystkich elementów oraz obrazami o zimowym i tropikalnym klimacie. Stworzono również ramki danych z 25 najczęściej i 20 najrzadziej występującymi elementami i wszystkimi ramkami dekoracyjnymi.
+
+```{r cleaning}
+
+# Dodanie kolumny z sumą elementów w obrazie
+bob_ross <- bob_ross %>%
+  mutate(total_elements = rowSums(
+    select(., where(is.numeric)) %>%
+    select(-matches("frame|framed"), , -guest, -steve_ross, -diane_andre) %>%
+    select(-1:-4)))
+
+# Tworzenie ramki danych z 25 najczęściej występującymi elementami
+top25elements <- bob_ross %>%
+  select(-episode, -season, -episode_num, -title, -total_elements, -matches("frame|framed"), -guest, -steve_ross, -diane_andre) %>%
+  summarise(across(everything(), sum)) %>%
+  pivot_longer(cols = everything(), names_to = "element", values_to = "count") %>%
+  arrange(desc(count)) %>%
+  mutate(percent = round(100 * count / sum(count), 1)) %>% 
+  head(25)
+
+# Tworzenie ramki danych z 20 najrzadszymi występującymi elementami
+least_elements <- bob_ross %>%
+  select(-episode, -season, -episode_num, -title, -total_elements, -matches("frame|framed"), -guest, -steve_ross, -diane_andre) %>%
+  summarise(across(everything(), sum)) %>%
+  pivot_longer(cols = everything(), names_to = "element", values_to = "count") %>%
+  arrange(count) %>%
+  head(20)
+
+# Tworzenie ramki danych zawierającą wszystkie ramki dekoracyjne
+bob_ross$frame_shape <- bob_ross[grep("frame", names(bob_ross), value=TRUE)] 
+frame_shape <- colSums(bob_ross$frame_shape)
+shapes <- data.frame(frame_shape = frame_shape[-5]) 
+shapes$frame_type <- rownames(shapes)
+
+#Tworzenie kolumny z obrazami o zimowym klimacie
+bob_ross <- bob_ross %>%
+  mutate(alaska_like= ifelse(winter == 1 | snowy_mountain == 1 | snow == 1, "Zimowy krajobraz", "Inny krajobraz"))
+
+
+#Tworzenie kolumny z obrazami o tropikalnym klimacie
+bob_ross <- bob_ross %>%
+  mutate(karaiby_like= ifelse(beach == 1 | palm_trees == 1 | ocean == 1 | waves == 1,  "Tropikalny krajobraz", "Inny krajobraz"))
+
+```
+
+## <span style = "color:#F183C3"> **Wykorzystane zmienne**</span>
+
+  | **Zmienna**             | **Opis**        
+| -------------------|:-------------------------------------------
+| <span style = "color:#E69F00">**episode_num** </span>  | numer odcinka
+| <span style = "color:#E69F00">**season** </span> | numer sezonu
+| <span style = "color:#E69F00">**total_elements** </span> | wszystkie elementy które można znaleźć na obrazach 
+| <span style = "color:#E69F00">**shapes**</span> | wszystkie rodzaje ramek dekoracyjnych
+| <span style = "color:#E69F00">**steve_ross**</span> | Steve Ross (syn Boba Rossa) był gościem w programie 
+| <span style = "color:#E69F00">**diana_andre** </span>| Diane Andre (rownież jest youtuberem i artystką) była gościem w programie
+| <span style = "color:#E69F00">**guest**</span> | obecność gościa
+| <span style = "color:#E69F00">**alaska_like** </span>| zimowy klimat obrazu
+| <span style = "color:#E69F00">**karaiby_like** </span>| tropikalny klimat obrazu
+
+
+# <span style = "color:#880046"> **Statystyki opisowe**</span>
+
+```{r summary-table}
+bob_ross %>%
+  summarise(liczba_odcinkow = n(),
+            liczba_sezonow = n_distinct(season),
+            liczba_odcinkow_w_kazdym_sezonie = n_distinct(episode_num),
+            srednia_elementow = mean(total_elements),
+            mediana_elementow = median(total_elements)) %>%
+  kable(caption = "Statystyki podsumowujące dane") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"))
+
+
+```
+
+## <span style = "color:#F183C3"> **Analiza**</span> {.tabset .tabset-pills}
+
+Przeprowadzona analiza obejmowała następujące zagadnienia:
+
+* Analiza elementów - najczęsciej malowane, średnia ilośc na każdy sezon oraz najrzadziej malowane elemnety.
+* Analiza Ramek - jakie ramki wybierał najczęsciej 
+* Analiza Gości - jakich gości zapraszał najczęciej, oraz jak obecność gości wpływala na obrazy
+* Analiza Krajobrazu - które obrazy malował najczęściej, a które najrzadziej
+
+## <span style = "color:#F183C3"> **Analiza Elementów**</span> {.tabset .tabset-pills}
+
+### Najczęściej występujące elementy
+
+```{r top-elements, fig.width=8}
+
+# Wykres z liczbą i procentem
+ggplot(top25elements, aes(x = reorder(element, count), y = count)) +
+  geom_bar(stat = "identity", fill = "#C50770") +
+  geom_text(aes(label = paste0(count, " (", percent, "%)")), 
+            hjust = -0.2, size = 3.5) +
+  coord_flip(ylim = c(0, 420)) +   # tutaj ustawiamy limit na oś y, która po flipie jest pozioma
+  ggtitle("Top 25 najczęściej występujących elementów w obrazach Boba Rossa")+
+  xlab("Element")+
+  ylab("Liczba wystąpień") +
+  theme_minimal()
+
+```
+
+Najczęściej malowane przez Boba Rossa elementy to drzewa, góry, jeziora i śnieżne góry – typowe motywy naturalnych krajobrazów. Pokazuje to jego silne związanie z przyrodą i fascynację dzikimi, spokojnymi miejscami, które go otaczały. Te elementy nadają obrazom atmosferę spokoju i harmonii, co było charakterystyczne dla jego stylu i przesłania. Widać, że Bob Ross najchętniej przedstawiał właśnie takie, naturalne pejzaże.
+
+### Dane statystyczne
+
+```{r avg-elements-per-season, fig.width=8}
+
+
+bob_ross %>%
+  group_by(season) %>%
+  summarise(mean.elements = mean(total_elements)) %>%
+  ggplot(aes(x = season, y = mean.elements, group = 1)) +
+  geom_line(color = "#FFD099", size = 1.2) +
+  geom_point(color = "#E69F00", size = 1) +
+  geom_hline(yintercept = mean(bob_ross$total_elements), color = "#C50770", linetype="dashed", size = 0.9)+
+  annotate(geom="text", x=30, y=mean(bob_ross$total_elements) + 0.25,
+           label = paste0("średnia = ", round(mean(bob_ross$total_elements),2)),
+           col = "#C50770")+
+  geom_segment(aes(x=28, y=mean(bob_ross$total_elements)+ 0.175),
+               xend = 27, yend=mean(bob_ross$total_elements)+ 0.05, 
+               arrow = arrow(length = unit(0.2, "cm")), color ="#C50770")+
+  annotate(geom="text", x=20, y=6.23 + 0.25,
+           label = paste0("minimum = ", 6.23),
+           col = "#C50770")+
+  geom_segment(aes(x=22, y=6.20 + 0.175),
+               xend = 24, yend=6.24+ 0.05, 
+               arrow = arrow(length = unit(0.2, "cm")), color ="#C50770")+
+  annotate(geom="text", x=18, y=8.4 + 0.25,
+           label = paste0("maksimum = ", 8.92),
+           col = "#C50770")+
+  geom_segment(aes(x=16, y=8.57 + 0.175),
+               xend = 13, yend=8.83 + 0.05, 
+               arrow = arrow(length = unit(0.2, "cm")), color ="#C50770")+
+  ggtitle("Średnia liczba elementów w obrazach w zależności od sezonu")+
+  xlab("Sezon") +
+  ylab("Średnia liczba elementów") +
+  theme_minimal()
+  
+
+
+```
+
+
+Widać umiarkowane wahania średniej liczby elementów w obrazach w zależności od sezonu. Bob Ross konsekwentnie utrzymywał swój charakterystyczny styl – obrazy są zazwyczaj proste, ale efektowne, bez nadmiernego przeładowania detalami. To podkreśla jego podejście do malarstwa jako sztuki relaksu i harmonii.
+
+
+### Najczęstszy element - drzewo
+
+```{r tree-usage, fig.width = 8}
+
+bob_ross %>%
+  group_by(season) %>%
+  summarise(sum.tree = sum(tree)) %>%
+  ggplot(aes(x = season, y = sum.tree)) +
+  geom_line(color = "#FFD099", size = 1.2) +
+  geom_point(color = "#E69F00", size = 2) +
+  ggtitle("Jak zmienia się występowanie drzew w obrazach Boba Rossa?")+
+  xlab("Sezon")+
+  ylab("Średnia ilość obrazów z drzewami") +
+  theme_minimal()
+
+
+```
+
+### Najrzadsze elementy 
+
+```{r lest-elements, fig.width=8}
+
+ggplot(least_elements, aes(x = reorder(element, count), y = count)) +
+  geom_col(stat = "identity", fill = "#C50770") +
+  geom_text(aes(label = paste0(count)), 
+            hjust = -0.1, size = 3.5)+
+  coord_flip() +
+  ggtitle("20 Najrzadszych elementów w obrazach Boba Rossa")+
+  xlab("Element")+
+  ylab("Liczba wystąpień") +
+  theme_minimal()
+
+```
+
+
+Na wykresie przedstawiającym najrzadziej występujące motywy widać wyraźnie, że elementy stworzone przez człowieka – takie jak mosty, latarnie, a także portrety czy sylwetki ludzi – pojawiają się niezwykle rzadko. 
+
+
+
+##  <span style = "color:#F183C3"> **Analiza Ramek**</span> 
+ 
+```{r frame-usage, fig.width=8}
+
+ggplot(shapes, aes(y = reorder(frame_type, frame_shape), x = frame_shape, fill = frame_type)) +
+  geom_col(fill = "#FFB300") +
+  geom_text(aes(label = frame_shape), hjust = -0.1, size = 4) + 
+  ggtitle("Liczba wystąpień poszczególnych ramek w obrazach Boba Rossa") +
+  ylab("Typ ramki") +
+  xlab("Liczba wystąpień") +
+theme_minimal()
+
+```
+
+
+Ramki dekoracyjne pojawiały się bardzo rzadko w obrazach Boba Rossa. Większość dzieł była prezentowana bez dodatkowych zdobień, co podkreślało naturalny i prosty styl jego prac. 
+Bob Ross koncentrował się przede wszystkim na samych krajobrazach, a ramki były jedynie okazjonalnym dodatkiem, raczej nieregularnie stosowanym w jego twórczości. Jednak wykres pokazuje, że ramka typu oval była jego ulubioną, pojawiając się znacznie częściej niż pozostałe typy ramek.
+
+<img src="ramka_oval.png" style="float: center;" />
+
+##  <span style = "color:#F183C3"> **Analiza Gości**</span> {.tabset .tabset-pills}
+
+### Goście w programie Boba Rossa
+
+```{r fguest, fig.width=8}
+
+bob_ross %>%
+  summarise(steve_ross = sum(steve_ross),
+            diane_andre = sum(diane_andre),
+            other_Guests = 22 - (steve_ross + diane_andre)) %>%
+  pivot_longer(cols = everything(), names_to = "guest", values_to = "count") %>%
+  ggplot(aes(x = guest, y = count, fill = guest)) +
+  geom_col(show.legend = FALSE) + 
+  ylim(c(0,12))+
+  geom_text(aes(label = count), hjust = 0.5, vjust = -1, size = 4) +
+  ggtitle("Goście w programie Boba Rossa")+
+  xlab( "Goście")+
+  ylab("Liczba odcinków z udziałem") +
+  scale_fill_manual(values = c("#EA46B1", "#F183C3", "#F8C1D4" ))+
+  theme_minimal()
+
+```
+
+
+Na 403 odcinki programu, tylko w 22 wystąpił gość, co stanowi zaledwie około 5,5% wszystkich odcinków. Spośród tych gości, najczęściej pojawiał się Steve Ross - jego syn, który  stanowił większość spośród zaproszonych osób. Pozostali goście wystąpili znacznie rzadziej, co pokazuje, że Bob Ross sporadycznie zapraszał innych do swojego programu, skupiając się przede wszystkim na swojej własnej twórczości.
+
+### Jak obecnośc gości wpływa na dzieła
+
+```{r felement-guest, fig.width=8}
+
+bob_ross %>%
+  mutate(people = ifelse(guest == 1, "Z gośćmi", "Bez gości")) %>%
+  group_by(people) %>%
+  summarise(średnia_elementów = mean(total_elements)) %>%
+  ggplot(aes(x = people, y = średnia_elementów, fill = people)) +
+  geom_col(show.legend = FALSE, width = 0.7) +
+  geom_text(aes(label = round(średnia_elementów, 2)), vjust = -0.5) +
+  ggtitle("Czy obecność postaci ludzkich wpływała na złożoność obrazu?")+
+  xlab("")+
+  ylab("Średnia liczba elementów") +
+  theme_minimal() +
+  scale_fill_manual(values = c("#FFB300", "#D00780"))
+
+```
+
+
+Średnio obrazy, w których pojawiają goście, zawierają mniej elementów niż te malowane bez nich. Może to wynikać z faktu, że w tych odcinkach głównym twórcą obrazu często jest zaproszony gość, a nie sam Bob Ross. Goście mogli preferować prostsze kompozycje, co przekłada się na mniejszą liczbę zawartych w nich elementów. Może to również świadczyć o innym stylu pracy lub mniejszym doświadczeniu artystycznym gości w porównaniu z samym Bobem Rossem.
+
+
+## <span style = "color:#F183C3"> **Analiza Krajobrazów**</span> {.tabset .tabset-pills}
+
+
+### Krajobraz zimowy
+```{r winter, fig.width=8}
+
+bob_ross %>%
+  count(alaska_like) %>%
+  mutate(percent = n / sum(n) * 100,
+         label = paste0(n, " (", round(percent, 1), "%)")) %>%
+  ggplot(aes(x = alaska_like, y = n, fill = alaska_like)) +
+  geom_bar(stat = "identity", show.legend = FALSE, width = 0.5) +
+  ylim(c(0,270)) +
+  geom_text(aes(label = label), vjust = -0.5, size = 4) +
+  theme_minimal() +
+  scale_fill_manual(values = c("Zimowy krajobraz" = "#FFB300", "Inny krajobraz" = "#D00780")) +
+  ggtitle("Liczba obrazów z krajobrazem zimowym")+
+  xlab(" ")+
+  ylab("Liczba odcinków")
+  
+
+```
+
+Bob Ross, mieszkając na Alasce, często malował krajobrazy inspirowane otaczającą go przyrodą. Widać to wyraźnie na wykresie, gdzie prawie 40% jego obrazów to sceny zimowe, obejmujące śnieg, zimowe góry oraz zimowe elementy krajobrazu. Świadczy to o tym, że jego twórczość mocno odzwierciedlała charakterystyczne cechy regionu, w którym żył i pracował. Możemy więc stwierdzić, że natura Alaski była dla niego ważnym źródłem inspiracji, co przełożyło się na dużą obecność zimowych motywów w jego dziełach.
+
+
+```{r season-winter, fig.width=8, fig.height=4}
+
+df_counts <- bob_ross %>%
+  group_by(season, alaska_like) %>% 
+  summarise(n = n(), .groups = "drop")
+
+zimowe_elementy <- c("winter", "snow", "snowy_mountain")
+
+tooltip <- bob_ross %>%
+  filter(alaska_like == "Zimowy krajobraz") %>%
+  group_by(season) %>%
+  summarise(across(all_of(zimowe_elementy), ~ any(. == 1)), .groups = "drop") %>%
+  mutate(zimowe = apply(select(., all_of(zimowe_elementy)), 1, function(row) 
+    {
+    obecne <- zimowe_elementy[which(row)]
+    if (length(obecne) == 0) "Brak" else paste(obecne, collapse = ", ")
+  }
+  )) %>%
+  select(season, zimowe) %>%
+  mutate(alaska_like = "Zimowy krajobraz")
+
+df_final <- df_counts %>%
+  left_join(tooltip, by = c("season", "alaska_like")) %>%
+  mutate(zimowe = ifelse(is.na(zimowe), "Brak", zimowe),
+         tooltip_text = paste0("Sezon: ", season,
+                               "<br>Krajobraz: ", alaska_like,
+                               "<br>Liczba odcinków: ", n,
+                               ifelse(alaska_like == "Zimowy krajobraz",
+                                      paste0("<br>Elementy zimowe: ", zimowe), "")))
+
+wykres_z <- ggplot(df_final,
+            aes(x = as.factor(season), y = n, group = alaska_like, color = alaska_like,
+                text = tooltip_text)) +
+  geom_line(size = 1) +
+  geom_point(size = 2) +
+  theme_minimal() +
+  scale_color_manual(values = c("Zimowy krajobraz" = "#D00780", "Inny krajobraz" = "#FFB300")) +
+  xlab("Sezon") +
+  ylab("Liczba odcinków") +
+  ggtitle("Liczba obrazów z zimowym i innym krajobrazem w sezonach") +
+  theme(legend.title = element_blank())
+
+ggplotly(wykres_z, tooltip = "text")
+
+
+
+```
+
+
+Co więcej, zimowe krajobrazy pojawiają się w każdym sezonie programu i nieraz stanowią ponad połowę wszystkich odcinków. Pokazuje to, że zimowa tematyka była nie tylko inspiracją, ale i stałym elementem jego twórczości. Jej konsekwentna obecność wskazuje na szczególne miejsce, jakie zimowe scenerie zajmowały w jego malarskiej narracji, zarówno pod względem wizualnym, jak i emocjonalnym.
+
+### Krajobraz tropikalny
+
+```{r tropical, fig.width=8}
+
+
+bob_ross %>%
+  count(karaiby_like) %>%
+  mutate(percent = n / sum(n) * 100,
+         label = paste0(n, " (", round(percent, 1), "%)")) %>%
+  ggplot(aes(x = karaiby_like, y = n, fill = karaiby_like)) +
+  geom_bar(stat = "identity", show.legend = FALSE, width = 0.5) +
+  geom_text(aes(label = label), vjust = -0.5, size = 4) +
+  theme_minimal() +
+  scale_fill_manual(values = c("Tropikalny krajobraz" = "#FFD099", "Inny krajobraz" = "#F4A2CB")) +
+  ggtitle("Liczba obrazów z krajobrazem tropikalnym")+
+  xlab("")+
+  ylab("Liczba odcinków")
+  
+
+```
+
+
+Widać wyraźnie, że krajobrazy tropikalne występują w twórczości Boba Rossa stosunkowo rzadko — stanowią one mniej niż 9% wszystkich obrazów. To potwierdza, że mimo swojej różnorodności tematycznej, Ross malował głównie sceny inspirowane regionem, w którym mieszkał i który dobrze znał, czyli zimowe krajobrazy Alaski. Tropikalne motywy pojawiają się sporadycznie, co sugeruje, że nie były one dla niego tak naturalnym źródłem inspiracji jak krajobrazy zimowe.
+
+
+```{r season-tropic, fig.width=8, fig.height=4}
+
+
+df_counts <- bob_ross %>%
+  group_by(season, karaiby_like) %>%
+  summarise(n = n(), .groups = "drop")
+
+tropikalne_elementy <- c("palm_trees", "beach", "ocean")
+
+tooltip <- bob_ross %>%
+  filter(karaiby_like == "Tropikalny krajobraz") %>%
+  group_by(season) %>%
+  summarise(across(all_of(tropikalne_elementy), ~ any(. == 1)), .groups = "drop") %>%
+  mutate(tropikalne = apply(select(., all_of(tropikalne_elementy)), 1, function(row) {
+    obecne <- tropikalne_elementy[which(row)]
+    if (length(obecne) == 0) "Brak" else paste(obecne, collapse = ", ")
+  })) %>%
+  select(season, tropikalne) %>%
+  mutate(karaiby_like = "Tropikalny krajobraz")
+
+df_final <- df_counts %>%
+  left_join(tooltip, by = c("season", "karaiby_like")) %>%
+  mutate(tropikalne = ifelse(is.na(tropikalne), "Brak", tropikalne),
+         tooltip_text = paste0("Sezon: ", season,
+                               "<br>Krajobraz: ", karaiby_like,
+                               "<br>Liczba odcinków: ", n,
+                               ifelse(karaiby_like == "Tropikalny krajobraz",
+                                      paste0("<br>Elementy tropikalne: ", tropikalne), "")))
+
+wykres_t <- ggplot(df_final,
+            aes(x = as.factor(season), y = n, group = karaiby_like, color = karaiby_like,
+                text = tooltip_text)) +
+  geom_line(size = 1.2) +
+  geom_point(size = 2.5) +
+  theme_minimal() +
+  scale_color_manual(values = c("Tropikalny krajobraz" = "#F4A2CB", "Inny krajobraz" = "#FFD099")) +
+  xlab("Sezon") +
+  ylab("Liczba odcinków") +
+  ggtitle("Liczba obrazów z tropikalnym krajobrazem w sezonach") +
+  theme(legend.title = element_blank())
+
+# Interaktywny wykres
+ggplotly(wykres_t, tooltip = "text")
+
+
+
+
+```
+
+Choć tropikalny krajobraz pojawiał się sporadycznie, wciąż występował przynajmniej raz w każdym sezonie. Można więc przypuszczać, że Ross dbał o różnorodność swoich dzieł, mimo że najprawdopodobniej nie przepadał za tematyką nadmorską — tylko raz zdarzyło mu się namalować trzy takie obrazy w jednym sezonie.
+
+# <span style = "color:#880046"> **Wnioski**</span>
+
+- Najczęściej malowane motywy to drzewa, góry i jezioro.
+- Średnia liczba elementów w każdym odcinku to około 8.
+- Najrzadsze elementy to ludzie i rzeczy zbudowane przez nich.
+- Najczęstszą ramką dekoracyjną jest ramka owalna.
+- Najczęstszy gość w odcinkach Boba Rossa to jego syn - Steve Ross.
+- Zazwyczaj w obrazach Boba Rossa jest więcej elementów gdy w odcinku nie ma gości.
+- Krajobraz zimowy jest bardzo częstym motywem w twórczości Boba Rossa, w przeciwieństwie dp krajobrazu tropikalnego.
+
+
+# <span style = "color:#880046"> **Co dalej?**</span>
+
+Dalsze analizy mogłyby uwzględnic np.:
+
+* Czy obecność określonych elementów wpływa na tytuł obrazu?
+* Badanie współwystępowania kilku elementów jednocześnie.
+
+
+### <span style = "color:#880046"> **Źródła danych i wykorzystane pomoce:**</span>
+* https://bookdown.org/yihui/rmarkdown/
+* https://ggplot2.tidyverse.org/reference/index.html
+* https://en.wikipedia.org/wiki/Bob_Ross
+
+---
